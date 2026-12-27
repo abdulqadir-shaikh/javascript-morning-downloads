@@ -1,0 +1,33 @@
+# Builds the Android app from the live website (jsmorning.vercel.app) and puts JavaScriptMorning.apk on the
+# release named in the "tag" box. Run it from the Actions tab.
+name: Android APK
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Release to attach the APK to", default: "v1.1.4", required: true }
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - name: Put the web app inside the APK (the same files the website serves)
+        run: |
+          W=android/app/src/main/assets/www; mkdir -p "$W"; cd "$W"
+          curl -fsSL -o index.html https://jsmorning.vercel.app/index.html
+          for f in style.css favicon.svg manifest.webmanifest $(grep -o 'src="[^"]*\.js"' index.html | sed 's/src="//;s/"$//'); do curl -fsSL -o "$f" "https://jsmorning.vercel.app/$f"; done
+          ls -la
+      # shortcut: debug-signed with the runner's own key, so a newer APK may need the old one uninstalled first;
+      # switch to a fixed release key (kept as a GitHub secret) before sharing updates widely
+      - name: Build
+        run: gradle -p android assembleDebug --no-daemon
+      - name: Attach to the release
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}" }
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk JavaScriptMorning.apk
+          gh release upload "$TAG" JavaScriptMorning.apk --clobber
